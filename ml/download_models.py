@@ -1,4 +1,4 @@
-"""Explicitly approved, pinned, hash-verified upstream snapshots on Volume D."""
+"""Explicitly approved, pinned, hash-verified upstream snapshots."""
 from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
@@ -97,7 +97,7 @@ def main(argv=None):
             record.update(repository=repo,revision=rev,license=source['license'])
             records.append(record)
             print(json.dumps({"verified":name,"repository":repo,"bytes":record['bytes']}),flush=True)
-    receipt={"created_utc":datetime.now(timezone.utc).isoformat(),"approval":"User approved reviewed official weights, requested Volume D","files":records,"total_bytes":sum(x['bytes'] for x in records)}
+    receipt={"created_utc":datetime.now(timezone.utc).isoformat(),"approval":"User approved reviewed official weights","files":records,"total_bytes":sum(x['bytes'] for x in records)}
     receipt_path=a.destination/'verified-downloads.json'
     if receipt_path.exists(): receipt_path=a.destination/f"verified-downloads-{time.time_ns()}.json"
     receipt_path.write_text(json.dumps(receipt,indent=2),encoding='utf-8')

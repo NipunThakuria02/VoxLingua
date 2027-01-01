@@ -1,4 +1,4 @@
-"""Small, explicit FLEURS + user-approved ESC-10 pilot acquisition on Volume D."""
+"""Small, explicit FLEURS + user-approved ESC-10 pilot acquisition."""
 import argparse
 import csv
 from datetime import datetime, timezone
@@ -9,7 +9,6 @@ import tarfile
 import time
 from urllib.request import build_opener, Request
 from pathlib import Path
-from urllib.parse import urlencode
 from .preflight import MetadataClient, LANGUAGES, METADATA_HOSTS
 from .download_models import Redirects, official_storage
 

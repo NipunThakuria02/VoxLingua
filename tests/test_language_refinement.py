@@ -1,6 +1,7 @@
+import numpy as np
 import pytest
 
-from voxlingua.language import apply_upload_refinement, upload_candidate
+from voxlingua.language import apply_trained_head, apply_upload_refinement, upload_candidate
 
 
 def ranked(first, second, score):
@@ -39,3 +40,18 @@ def test_secondary_model_must_pick_the_candidate_above_its_gate(token, score):
     apply_upload_refinement(result, upload_candidate(top5), token, score)
     assert result['top_label'] == 'Kannada'
     assert result['upload_refinement']['applied'] is False
+
+
+@pytest.mark.parametrize('vaani_score, boost, languages, decided, label', [
+    (0.4, 5.0, ['Hindi'], True, 'Hindi'),        # Vaani unsure, layer confident: override
+    (0.6, 5.0, ['Hindi'], False, 'Khariboli'),   # Vaani already confident: keep it
+    (0.4, 0.0, ['Hindi'], False, 'Khariboli'),   # layer below its gate: keep Vaani
+    (0.4, 5.0, ['Tamil'], False, 'Khariboli'),   # never trained on this language: keep Vaani
+])
+def test_trained_head_only_overrides_when_confident_in_a_trained_language(vaani_score, boost, languages, decided, label):
+    labels = {0: 'Khariboli', 1: 'Hindi', 2: 'Tamil'}
+    head = {'weight': np.array([[0.], [boost], [0.]]), 'bias': np.zeros(3), 'languages': np.array(languages)}
+    result = {'top_label': 'Khariboli', 'top_score': vaani_score, 'top5': []}
+    assert apply_trained_head(result, labels, np.array([1., 0., -3.]), np.array([1.]), head) is decided
+    assert result['top_label'] == label
+    assert ('trained_head' in result) is decided

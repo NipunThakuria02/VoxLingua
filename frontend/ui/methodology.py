@@ -16,7 +16,7 @@ SECTIONS={
 ARCHITECTURE_BRANCHES = {
     'Language identification': (
         'Audio to language ranking',
-        'A mono 16 kHz copy goes to Vaani-LID, which ranks the supported languages. On selected Hindi and Tamil confusions, Whisper checks the alternative. The report shows the selected language and Vaani’s original scores.',
+        'A mono 16 kHz copy goes to Vaani-LID, which ranks the supported languages. A layer retrained on simulated microphone speech can correct 14 major languages. On remaining Hindi and Tamil confusions, Whisper checks the alternative. The report shows the selected language and Vaani’s original scores.',
         {'LANGUAGE IDENTIFICATION'},
         'M180 210 L270 90 H710 L820 210 H830',
     ),

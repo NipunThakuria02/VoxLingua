@@ -13,12 +13,6 @@ def style(fig,height=350):
     return fig
 
 
-def waveform(plots):
-    fig=go.Figure(go.Scatter(x=plots['waveform_time_s'],y=plots['waveform_amplitude'],line={'color':'#B9C7B3','width':1},name='Original waveform'))
-    fig.update_layout(xaxis_title='Time (s)',yaxis_title='Amplitude (full-scale units)')
-    return style(fig,210)
-
-
 def spectrogram(plots,three_d=False):
     z=np.asarray(plots['spectrogram_dbfs']);freq=np.asarray(plots['spectrogram_frequency_hz']);time=np.asarray(plots['spectrogram_time_s'])
     colors=[[0,'#0C1011'],[.35,'#26343C'],[.65,'#718896'],[.85,'#B1C4C8'],[1,'#EBEDE7']]

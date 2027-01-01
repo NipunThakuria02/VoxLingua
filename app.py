@@ -4,16 +4,17 @@ from html import escape
 import json
 import sys
 
-FRONTEND = Path(__file__).resolve().parent / 'frontend'
-if str(FRONTEND) not in sys.path:
-    sys.path.insert(0, str(FRONTEND))
+# Load this checkout even when another VoxLingua copy is installed in the environment.
+for folder in ('frontend', 'src'):
+    path = str(Path(__file__).resolve().parent / folder)
+    if path not in sys.path:
+        sys.path.insert(0, path)
 import streamlit as st
 import streamlit.components.v1 as components
 from voxlingua.analysis import CLOSE_LANGUAGE_SCORES_WARNING
 from voxlingua.config import RuntimeConfig
 from voxlingua.runtime import AnalysisEngine
 from voxlingua.session import RecordingSession
-from voxlingua.schemas import ServiceError
 from voxlingua.language import VAANI_REVISION
 from voxlingua.language_regions import language_region
 from voxlingua.research import read_production_research,read_pilot_research
@@ -127,10 +128,13 @@ def language_results(report,reduced):
                 refinement=language.get('upload_refinement')
                 if refinement and refinement['applied']:
                     st.caption(f'Whisper supported {language["top_label"]}. Vaani ranked {refinement["vaani_first"]} first.')
+                trained=language.get('trained_head')
+                if trained:
+                    st.caption(f'The microphone-trained layer selected {language["top_label"]}. Vaani ranked {trained["vaani_first"]} first.')
                 if language.get('upload_refinement_error'):
                     st.caption('Whisper second opinion unavailable. Showing the Vaani ranking.')
                 st.markdown('<div class="result-rule"></div>',unsafe_allow_html=True)
-                if refinement: st.caption('Original Vaani-LID ranking')
+                if refinement or trained: st.caption('Original Vaani-LID ranking')
                 for item in language['top5']:
                     score=max(0,min(1,float(item['score'])))
                     st.markdown(f'<div class="score-row"><span>{escape(item["label"])}</span><span>{score:.3f}</span></div><div class="score-track"><div class="score-fill" style="width:{score*100:.3f}%"></div></div>',unsafe_allow_html=True)
@@ -204,7 +208,7 @@ def lab(language=True):
                 st.caption(f'{len(labels)} supported labels')
                 st.html(language_grid(labels),width='stretch')
             except (OSError,ValueError,KeyError): st.caption('Language catalogue unavailable until the local model metadata is accessible.')
-            st.markdown('[Vaani-LID_v0 · ARTPARK-IISc · MIT](https://huggingface.co/ARTPARK-IISc/Vaani-LID_v0) · Pretrained upstream model, not trained by this project. Pulikodan et al., VAANI. Code-switching is unsupported; unknown languages are not reliably rejected.')
+            st.markdown('[Vaani-LID_v0 · ARTPARK-IISc · MIT](https://huggingface.co/ARTPARK-IISc/Vaani-LID_v0) · Pretrained upstream model. This project retrained only an output layer for 14 major languages. Pulikodan et al., VAANI. Code-switching is unsupported; unknown languages are not reliably rejected.')
             st.markdown('WAV uploads and microphone recordings can use [OpenAI Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) as a local second opinion for selected Hindi and Tamil confusions. The original Vaani-LID scores remain visible.')
 
 

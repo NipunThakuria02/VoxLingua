@@ -10,7 +10,7 @@ from .schemas import InputLimits, ServiceError
 CLOSE_LANGUAGE_SCORES_WARNING = 'The two highest language scores are close. Treat the ranking as tentative. This is a heuristic based on the score gap.'
 
 
-def analyze_recording(data: bytes, filename: str | None = None, *, language_service=None, distortion_service=None, limits: InputLimits | None = None, refine_upload: bool = False) -> dict:
+def analyze_recording(data: bytes, filename: str | None = None, *, language_service=None, distortion_service=None, limits: InputLimits | None = None) -> dict:
     """Analyze one recording locally, cheap branches first; no network or retention."""
     result={'status':'error','audio_info':{},'acoustics':None,'distortion':None,'language':None,
             'acoustics_status':'skipped','distortion_status':'skipped','language_status':'skipped','errors':[],'warnings':[],'timings_ms':{}}
@@ -54,7 +54,7 @@ def analyze_recording(data: bytes, filename: str | None = None, *, language_serv
         elif language_service is None:
             raise ServiceError('E_LANG_UNAVAILABLE','Language analysis was not enabled or local weights are unavailable.')
         else:
-            language=language_service.identify(mono, refine_upload=True) if refine_upload else language_service.identify(mono)
+            language=language_service.identify(mono)
             result['language']=language
             result['language_status']='ok'
             if len(mono)<3*16000:

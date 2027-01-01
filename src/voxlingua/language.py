@@ -24,6 +24,12 @@ UPLOAD_REFINEMENT_RULES = {
 }
 WHISPER_MINIMUM_SCORES = {'Hindi': 0.80, 'Tamil': 0.70}
 
+# Retrained Vaani output layer for short, echoey microphone speech. Rebuild with ml/train_language_head.py.
+HEAD_PATH = Path(__file__).with_name('language_head.npz')
+# Chosen on the validation split. Keeping confident Vaani answers protects the dialects the layer never saw.
+HEAD_MINIMUM_SCORE = 0.40
+VAANI_TRUSTED_SCORE = 0.50
+
 
 def upload_candidate(top5: list[dict]) -> dict | None:
     """Choose an eligible alternative from the unchanged Vaani ranking."""
@@ -49,6 +55,22 @@ def apply_upload_refinement(result: dict, candidate: dict, whisper_id: int, whis
         result['top_score'] = candidate['score']
 
 
+def apply_trained_head(result: dict, labels: dict, logits: np.ndarray, embedding: np.ndarray, head) -> bool:
+    """Select the retrained layer's label when Vaani is unsure and the layer knows the language."""
+    if result['top_score'] >= VAANI_TRUSTED_SCORE:
+        return False
+    scores = logits + head['weight'] @ embedding + head['bias']
+    scores = np.exp(scores - scores.max())
+    scores /= scores.sum()
+    best = int(scores.argmax())
+    if labels[best] not in head['languages'] or scores[best] < HEAD_MINIMUM_SCORE:
+        return False
+    if labels[best] != result['top_label']:
+        result['trained_head'] = {'vaani_first': result['top_label'], 'score': float(scores[best])}
+        result['top_label'], result['top_score'] = labels[best], float(scores[best])
+    return True
+
+
 class LanguageService:
     def __init__(self, root: Path | str = 'models/upstream', prefer_gpu: bool = True):
         self.root=Path(root)
@@ -58,6 +80,8 @@ class LanguageService:
         self.device=None
         self.labels=None
         self._whisper = None
+        self._head = None
+        self._embedding = None
         self._lock = RLock()
 
     def _verify(self):
@@ -103,6 +127,9 @@ class LanguageService:
             self.model=model.to(self.device).eval()
             self.processor=WhisperFeatureExtractor.from_pretrained(folder,local_files_only=True)
             self.labels={int(i):label for i,label in self.model.config.id2label.items()}
+            self.model.out_proj.register_forward_pre_hook(lambda _, inputs: setattr(self, '_embedding', inputs[0]))
+            if HEAD_PATH.exists():
+                with np.load(HEAD_PATH) as head: self._head = dict(head)
         except torch.cuda.OutOfMemoryError as exc:
             self.unload()
             raise ServiceError('E_LANG_OOM','Vaani does not fit available GPU memory.') from exc
@@ -110,29 +137,37 @@ class LanguageService:
             self.unload()
             raise ServiceError('E_LANG_FAILED',f'Local Vaani loading failed: {type(exc).__name__}: {exc}') from exc
 
-    def identify(self, x16k: np.ndarray, *, refine_upload: bool = False) -> dict:
+    def identify(self, x16k: np.ndarray) -> dict:
         if x16k.ndim!=1 or not np.isfinite(x16k).all() or not 16000<=len(x16k)<=240000:
             raise ServiceError('E_AUDIO_TOO_SHORT','Language input must be finite mono 16-kHz audio of 1–15 seconds.')
         with self._lock:
-            return self._identify(x16k, refine_upload)
+            return self._identify(x16k)
 
-    def _identify(self, x16k: np.ndarray, refine_upload: bool) -> dict:
+    def score(self, x16k: np.ndarray):
+        """Return input features, Vaani logits and the embedding feeding its output layer."""
         import torch
-        start=time.perf_counter()
         self._load()
         inputs=self.processor(x16k,sampling_rate=16000,return_tensors='pt')
         features=inputs['input_features'].to(self.device,dtype=next(self.model.parameters()).dtype)
         try:
-            with torch.inference_mode(): scores=self.model(input_features=features).logits.float().softmax(dim=-1)[0].cpu().numpy()
+            with torch.inference_mode(): logits=self.model(input_features=features).logits[0].float().cpu().numpy()
         except torch.cuda.OutOfMemoryError as exc:
             raise ServiceError('E_LANG_OOM','Vaani inference ran out of GPU memory.') from exc
+        return features, logits, self._embedding[0].float().cpu().numpy()
+
+    def _identify(self, x16k: np.ndarray) -> dict:
+        start=time.perf_counter()
+        features, logits, embedding = self.score(x16k)
+        scores=np.exp(logits-logits.max())
+        scores/=scores.sum()
         order=np.argsort(-scores)[:5]
         result = {'top_label':self.labels[int(order[0])],'top_score':float(scores[order[0]]),
                 'top5':[{'label':self.labels[int(i)],'score':float(scores[i]),'native_script':None} for i in order],
                 'device':'cuda-fp16' if self.device=='cuda' else 'cpu-fp32',
                 'model_id':'ARTPARK-IISc/Vaani-LID_v0','revision':VAANI_REVISION,
                 'warnings':['Upstream model scores, not calibrated probabilities. Unsupported languages and code-switching are not reliably detected.']}
-        candidate = upload_candidate(result['top5']) if refine_upload else None
+        decided = self._head is not None and apply_trained_head(result, self.labels, logits, embedding, self._head)
+        candidate = None if decided else upload_candidate(result['top5'])
         if candidate:
             try:
                 token_id, score = self._whisper_language(features)
@@ -163,7 +198,7 @@ class LanguageService:
 
     def unload(self):
         with self._lock:
-            self.model=self.processor=self._whisper=None
+            self.model=self.processor=self._whisper=self._head=self._embedding=None
             gc.collect()
             try:
                 import torch

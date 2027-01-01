@@ -48,8 +48,11 @@ Thumbs.db
 *.pt
 *.pth
 *.npz
+!/src/voxlingua/language_head.npz
 # Local evaluation artifacts and acquisition evidence
 /results/*
 !/results/README.md
 !/results/published/
 !/results/report-figures/
+# Generated knowledge graph
+/graphify-out/
