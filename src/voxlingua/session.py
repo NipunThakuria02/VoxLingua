@@ -51,11 +51,6 @@ class RecordingSession:
             self._result=self.engine.analyze(self._data,self._filename)
         return deepcopy(self._result)
 
-    def retry_analysis(self):
-        """Explicit retry, never an automatic page-navigation action."""
-        self._result=None
-        return self.analyze()
-
     def clear(self):
         """Release this session's references to input audio, plots and analysis results."""
         self._data=self._filename=self._identity=self._audio_info=self._result=None

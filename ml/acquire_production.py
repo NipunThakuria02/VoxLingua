@@ -1,4 +1,4 @@
-"""Acquire a bounded, disjoint FLEURS and OpenSLR MUSAN subset on Volume D."""
+"""Acquire a bounded, disjoint FLEURS and OpenSLR MUSAN subset."""
 import argparse
 from datetime import datetime, timezone
 import hashlib

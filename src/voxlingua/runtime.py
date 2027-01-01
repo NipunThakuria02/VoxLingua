@@ -27,9 +27,9 @@ class AnalysisEngine:
             from .language import LanguageService
             self._language=LanguageService(self.config.upstream_models)
 
-    def analyze(self,data: bytes,filename: str | None = None, *, refine_upload: bool = True) -> dict:
+    def analyze(self,data: bytes,filename: str | None = None) -> dict:
         self._services()
-        result=analyze_recording(data,filename,distortion_service=self._distortion,language_service=self._language,limits=self.config.audio,refine_upload=refine_upload)
+        result=analyze_recording(data,filename,distortion_service=self._distortion,language_service=self._language,limits=self.config.audio)
         result['model_context']={'mode':'production','pilot_models_allowed':False,
                                  'run_id':result['distortion']['run_id'] if result['distortion'] else None}
         return result

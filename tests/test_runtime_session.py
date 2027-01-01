@@ -1,7 +1,6 @@
 import hashlib
 from io import BytesIO
 import json
-from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 import pytest
@@ -23,10 +22,9 @@ def audio(frequency=200):
 class CountingEngine:
     config=RuntimeConfig()
     def __init__(self): self.calls=0
-    def analyze(self,data,filename,*,refine_upload=True):
+    def analyze(self,data,filename):
         self.calls+=1
-        return {'language':{'top_label':'test-only'},'distortion':{'run_id':'test-only'},'plots':[1,2],
-                'refine_upload':refine_upload}
+        return {'language':{'top_label':'test-only'},'distortion':{'run_id':'test-only'},'plots':[1,2]}
 
 
 def test_shared_recording_cached_across_views_and_defensive_results():
@@ -48,15 +46,15 @@ def test_clear_releases_session_audio_results_and_requires_new_input():
     with pytest.raises(ServiceError,match='first'): session.analyze()
 
 
-def test_same_wav_from_both_sources_uses_language_refinement():
+def test_same_wav_from_another_source_is_analysed_again():
     engine = CountingEngine()
     session = RecordingSession(engine)
     data = audio()
-    session.set_recording(data, 'microphone.wav')
-    assert session.analyze()['refine_upload'] is True
+    session.set_recording(data, 'upload.wav')
+    session.analyze()
     assert session.is_new_recording(data, microphone=True)
     session.set_recording(data, 'microphone.wav', microphone=True)
-    assert session.analyze()['refine_upload'] is True
+    session.analyze()
     assert engine.calls == 2
 
 
@@ -70,12 +68,6 @@ def test_sessions_do_not_share_user_audio():
     engine=CountingEngine();first=RecordingSession(engine);second=RecordingSession(engine)
     first.set_recording(audio())
     assert not second.has_recording
-
-
-def test_explicit_retry_only_reruns_on_request():
-    engine=CountingEngine();session=RecordingSession(engine);session.set_recording(audio())
-    session.analyze();session.analyze();session.retry_analysis()
-    assert engine.calls==2
 
 
 def test_runtime_config_relative_paths_and_limits(tmp_path):

@@ -1,131 +1,202 @@
 # VoxLingua
-### Multilingual Speech Analysis and Audio Distortion Classification Using Ensemble Learning
 
-![VoxLingua home page showing the complete application interface](docs/images/homepage.jpg)
+VoxLingua is a local web app that listens to a short speech recording and answers three questions:
 
-## Introduction
+1. Which language is being spoken?
+2. Is there a problem with the recording, such as noise or clipping?
+3. What does the sound look like when you measure it?
 
-VoxLingua is a local speech analysis application that helps users explore the language and sound characteristics of a recording. Users can upload a WAV file or record speech through their browser, then inspect language predictions, recording conditions, acoustic measurements, and audio visualizations.
+You can upload a WAV file or record in the browser. Recordings must be 1 to 15 seconds long. All analysis runs on your own computer, and your audio is not uploaded anywhere.
 
-The project combines pretrained language recognition, ensemble learning, and signal processing through three independent analysis paths. A shared recording session connects Language Lab and Voice Lab, bringing together language rankings, waveform playback, spectrograms, and voiced pitch. Audio processing and model inference run locally.
+![VoxLingua home page](docs/images/homepage.jpg)
 
-## Live Audio Capture
+## What is in the app
 
-The browser requests microphone permission when the user starts recording. A Web Audio API AudioWorklet captures the microphone input, while the interface shows the selected device, an input-level meter, and elapsed time. Recordings can run for up to 15 seconds.
+| Page | What it does |
+| --- | --- |
+| Language Lab | Names the language, shows the top five scores and marks a typical region for that language on a globe |
+| Voice Lab | Shows the waveform, spectrogram, pitch and loudness, and names the most likely recording problem |
+| Research Lab | Compares the recording-problem models on test data |
+| Methodology | Explains how each part works |
 
-After capture stops, the application encodes the audio as a mono PCM16 WAV for playback and analysis. Empty or nearly flat captures receive a signal warning. An accepted recording follows the same three analysis paths as an uploaded WAV and remains available across both labs in the current session.
+Both labs share the same recording, so you only need to record or upload once.
 
-## Three Independent Analysis Paths
+## Setup
 
-~~~mermaid
+You need Windows, Python 3.11 or 3.12, and about 13 GB of free disk space. The language models take up 4.86 GB, but the downloader checks for extra room first. An NVIDIA graphics card makes language detection much faster, but it is not required.
+
+Run these commands from the project folder.
+
+**1. Install the packages**
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu121
+python -m pip install -e .
+```
+
+Without an NVIDIA card, use `requirements-cpu.txt` and `https://download.pytorch.org/whl/cpu` in the third command.
+
+**2. Download the language models (4.86 GB)**
+
+```powershell
+python scripts/setup_local.py
+python -m ml.download_models --destination models/upstream --approved
+```
+
+**3. Turn on language detection**
+
+```powershell
+python scripts/setup_local.py --upstream models/upstream
+```
+
+Language detection stays off until you do this step.
+
+**4. Add the recording-problem models (optional)**
+
+These are in a separate file, `VoxLingua-Runtime-Models.zip`, which is not in this repository. If you have it, run:
+
+```powershell
+python scripts/setup_local.py --bundle PATH\TO\VoxLingua-Runtime-Models.zip
+```
+
+Without it, the rest of the app still works, but Voice Lab cannot name the recording problem and Research Lab has no results to show.
+
+**5. Start the app**
+
+```powershell
+python -m streamlit run app.py
+```
+
+Open http://127.0.0.1:8501. The first analysis can take a minute or more while the models load.
+
+## Recording your voice
+
+1. Open Language Lab and choose **Add audio**, then **Record (experimental)**.
+2. Select **Record audio** and allow the microphone.
+3. Speak for about 10 seconds. Short clips give worse results.
+4. Stop the recording, then select **Analyse audio**.
+
+## How it works
+
+```mermaid
 flowchart LR
-    A[WAV upload or microphone capture] --> B[Decode and validate]
-    B --> C[Language identification]
-    B --> D[Recording-condition classification]
-    B --> E[Acoustic signal analysis]
-    C --> C1[Pretrained language models]
-    D --> D1[84 acoustic features]
-    D1 --> D2[Four classifiers and grouped stacking]
-    E --> E1[Measurements and visualizations]
-    C1 --> F[Shared lab views]
-    D2 --> F
-    E1 --> F
-~~~
+    A[Upload or record] --> B[Check the audio]
+    B --> C[Language detection]
+    B --> D[Recording-problem detection]
+    B --> E[Sound measurements]
+    C --> F[Results]
+    D --> F
+    E --> F
+```
 
-### Language Identification
+The three parts run separately. If one fails, the others still show their results.
 
-A mono, 16 kHz audio copy is processed by the primary language model to produce ranked language scores. A gated Whisper second opinion supports selected Hindi and Tamil decisions. Language Lab displays the selected language, original rankings, and an illustrative language-region globe.
+### Language detection
 
-### Recording-Condition Classification
+1. **Vaani-LID**, a pretrained model from ARTPARK-IISc, scores 42 languages and dialects.
+2. If its top score is below 0.50, a layer retrained for this project can choose one of 14 major languages instead.
+3. If that layer does not decide, **Whisper large-v3-turbo** from OpenAI can settle some mix-ups involving Hindi or Tamil.
 
-The shared extractor converts audio into 84 acoustic features. Four classifiers and grouped stacking identify one of six recording conditions, reference, added noise, clipping, low volume, frequency filtering, or interruption.
+The app always shows Vaani's original scores, even when a later step changes the answer.
 
-### Acoustic Signal Analysis
+The 14 languages are Assamese, Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil, Telugu and Urdu. The layer was trained on clean speech and on copies with added echo and background noise, so that it copes better with microphone recordings.
 
-Signal processing measures recording levels, clipping indicators, estimated SNR, speech activity, silence, spectral characteristics, and voiced pitch. Voice Lab presents these values alongside a waveform and a time-frequency spectrogram.
+### Recording-problem detection
 
-## Models and Their Roles
+The app calculates 84 numbers that describe the sound and passes them to four models: a decision tree, Random Forest, AdaBoost and XGBoost. A logistic regression model combines their answers into one of six results:
 
-### Vaani-LID (Primary Language Identification)
+- reference (no problem found)
+- added noise
+- clipping
+- low volume
+- frequency filtering
+- interruption
 
-The pretrained ARTPARK-IISc model combines a Whisper-based encoder, attention pooling, and a classification layer to rank supported languages from the speech input.
+### Sound measurements
 
-### Whisper Large-v3-turbo (Language Second Opinion)
+Voice Lab measures loudness, clipping, estimated signal-to-noise ratio, speech activity, silence and pitch. These come from signal processing and do not use the trained models.
 
-The pretrained OpenAI model supplies language-token scores for selected Hindi and Tamil cases. A gated rule checks agreement with a candidate in the primary ranking.
+## Results
 
-### CART (Single Decision Tree)
+### Language detection
 
-CART learns feature thresholds that separate recording conditions. It provides an interpretable tree prediction and contributes class scores to the ensemble.
+Tested on 240 FLEURS recordings that were not used for training. The microphone rows use simulated echo and noise.
 
-### Random Forest (Bagging)
-
-Random Forest combines trees trained on resampled examples and randomized feature subsets. It captures varied acoustic relationships and contributes averaged class scores.
-
-### AdaBoost (Sequential Boosting)
-
-AdaBoost trains small trees in sequence, increasing emphasis on previously misclassified examples. Their weighted combination contributes another recording-condition prediction.
-
-### XGBoost (Gradient Boosting)
-
-XGBoost adds regularized trees to improve a multiclass objective. It learns nonlinear interactions among acoustic features and supplies class scores to the ensemble.
-
-### Soft Voting (Equal-Weight Combination)
-
-Soft voting averages the six-class scores from the four classifiers with equal weights and selects the class with the highest combined score.
-
-### Logistic Regression (Grouped Stacking)
-
-The stacking combiner learns from 24 scores supplied by the four classifiers. Grouped out-of-fold predictions train the combiner, which supplies the application's selected recording-condition prediction.
-
-### Threshold Baseline (Signal Rules)
-
-Stored rules examine recording levels, clipping, gaps, and spectral cutoff. A fixed precedence resolves multiple triggers to produce a transparent condition prediction.
-
-### pYIN (Voiced Pitch Estimation)
-
-Probabilistic YIN estimates fundamental frequency in voiced frames. VoxLingua reports their median pitch in hertz as part of acoustic analysis.
-
-## Acoustic Features
-
-Training and inference use the same 84 ordered features and preserve recording amplitude.
-
-| Feature family | Captures |
-| --- | --- |
-| Amplitude and clipping | Signal level, peak structure, and flattened samples |
-| Frame-level dynamics | Short-term level changes |
-| Spectral summaries | Frequency-energy location, spread, flatness, and zero crossings |
-| MFCC summaries | Speech spectral-envelope statistics |
-| Band energy and shape | Energy distribution across frequency bands |
-| Gaps and noise-floor cues | Interruptions, abrupt changes, and low-energy characteristics |
-
-## Dataset Sources and Preparation
-
-Google FLEURS supplies English, Hindi, Tamil, Bengali, and Telugu speech. MUSAN provides production environmental noise, while ESC-10 supplied noise for the development pilot.
-
-Preparation verifies source hashes, validates audio, screens reference recordings, and assigns splits before generating controlled transformations. Each original and its variants remain together, while noise sources are separated across partitions. The shared extractor produces classifier features from the prepared recordings.
-
-| Dataset | Project use | License |
+| Input | Before retraining | After retraining |
 | --- | --- | --- |
-| [Google FLEURS](https://huggingface.co/datasets/google/fleurs) | Multilingual speech | CC BY 4.0 |
-| [MUSAN](https://www.openslr.org/17/) | Production environmental noise | CC BY 4.0 |
-| [ESC-10](https://github.com/karolpiczak/ESC-50) | Development-pilot noise | CC BY 3.0 |
+| Original WAV | 171 correct (71%) | 189 correct (79%) |
+| Simulated microphone, 10 seconds | 137 correct (57%) | 162 correct (68%) |
+| Simulated microphone, 5 seconds | 121 correct (50%) | 141 correct (59%) |
 
-## Tech Stack
+### Recording-problem detection
 
-| Area | Technologies |
+Tested on 246 samples made from 41 recordings. The problems were added by software.
+
+| Method | Accuracy |
 | --- | --- |
-| Programming | Python |
-| Interface | Streamlit, HTML, CSS, JavaScript |
-| Visualization | Plotly, Canvas API |
-| Microphone capture | Web Audio API, AudioWorklet |
-| Audio processing | NumPy, SciPy, librosa, SoundFile |
-| Machine learning | scikit-learn, XGBoost |
-| Language inference | PyTorch, Transformers |
-| Model storage | Joblib, Safetensors |
-| Configuration | YAML, JSON |
-| Testing | pytest, Streamlit AppTest |
+| XGBoost | 91.5% |
+| Average of the four models | 91.5% |
+| Random Forest | 90.2% |
+| Combined model used by the app | 89.4% |
+| Decision tree | 85.8% |
+| AdaBoost | 80.1% |
+| Simple threshold rules | 41.5% |
 
-## Model Attribution
+The combined model was chosen before testing, so the app uses it even though XGBoost scored slightly higher.
 
-The pretrained language components are [ARTPARK-IISc Vaani-LID](https://huggingface.co/ARTPARK-IISc/Vaani-LID_v0) and [OpenAI Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), both distributed under MIT licenses. VoxLingua integrates them with its trained recording-condition classifiers, ensemble methods, and acoustic analysis services.
+## Known limits
+
+- Accuracy has not been measured with real microphones.
+- Urdu is usually mistaken for another language. Only 3 of 20 were correct in the 10-second test. Odia is also weak, with 8 of 20.
+- Smaller languages such as Bhojpuri and Maithili may be labelled as one of the 14 major languages. In a check that left each major language out of training in turn, correct answers for the missing language fell from 62% to 53%.
+- The app always picks one of its 42 labels, even if the language is not one of them. It does not handle two languages mixed in one recording.
+- The globe shows where a language is commonly spoken. It does not show where the speaker is from.
+- Some Windows security policies block XGBoost's `xgboost.dll`. When that happens, recording-problem detection does not work.
+
+## Retraining the language layer
+
+Each training folder must be arranged as `<language code>/<train or test>/*.wav`, for example `hi_in/train/clip.wav`. Every language in the script needs training clips.
+
+This command downloads about 600 MB of speech for nine of the languages:
+
+```powershell
+python -m ml.download_language_speech --destination data/language
+```
+
+The other five languages come from the project's main speech dataset, described in [data/README.md](data/README.md). Then run:
+
+```powershell
+python -m ml.train_language_head --speech data/raw/production/speech data/language/speech --noise data/raw/production/noise
+```
+
+The script prints the results before and after training, then saves the new layer to `src/voxlingua/language_head.npz`. The published results also used the speech from the project's small pilot dataset.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `app.py` | The Streamlit app |
+| `frontend/ui/` | Charts, styling, the recorder and other interface parts |
+| `src/voxlingua/` | Audio checks, language detection, sound measurements and model loading |
+| `ml/` | Data download, training and evaluation scripts |
+| `scripts/setup_local.py` | Links the models to the app |
+| `configs/` | App settings |
+| `tests/` | Automated tests |
+
+Run the tests with:
+
+```powershell
+python -m pytest
+```
+
+## Data and credits
+
+| Source | Used for | License |
+| --- | --- | --- |
+| [Vaani-LID](https://huggingface.co/ARTPARK-IISc/Vaani-LID_v0) by ARTPARK-IISc | Language detection | MIT |
+| [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) by OpenAI | Second check for language detection | MIT |
+| [Google FLEURS](https://huggingface.co/datasets/google/fleurs) | Speech for training and testing | CC BY 4.0 |
+| [MUSAN](https://www.openslr.org/17/) | Background noise | CC BY 4.0 |
+| [ESC-10](https://github.com/karolpiczak/ESC-50) | Background noise in the pilot | CC BY 3.0 |

@@ -9,7 +9,7 @@ from pathlib import Path
 import platform
 import time
 import numpy as np
-from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix, f1_score
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix
 from voxlingua.audio import make_feature_copy
 from voxlingua.features import FEATURE_NAMES, extract_features, validate_feature_columns
 from voxlingua.distortion import DistortionService, BASE_ORDER, aligned, predict_probabilities, baseline_predict

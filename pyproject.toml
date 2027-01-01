@@ -21,4 +21,5 @@ voxlingua = "src/voxlingua"
 ui = "frontend/ui"
 
 [tool.setuptools.package-data]
+voxlingua = ["language_head.npz"]
 ui = ["*.css", "*.html", "assets/*.json", "recorder/*.html", "recorder/*.js"]
